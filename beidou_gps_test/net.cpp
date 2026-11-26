@@ -249,31 +249,22 @@ style="width:100%;margin:6px 0 12px" oninput="showRec(this.value)">
 <h2>⑩ 电机（TB6612）</h2>
 <div class="grid">
 <div class="card"><div class="k">驱动状态</div><div class="v small" id="mstate">--</div></div>
-<div class="card"><div class="k">目标油门</div><div class="v" id="mtgt">--</div></div>
-<div class="card"><div class="k">实际输出</div><div class="v" id="mout">--</div></div>
+<div class="card"><div class="k">固定输出</div><div class="v" id="mout">--</div></div>
 </div>
-<p class="sub">油门 -100% ~ +100%，负数是倒车。松手才生效；软启动约 1.3 秒到全速，
-换向会先停稳 0.3 秒保护 H 桥。上电默认停止。</p>
-<p class="sub">油门上限：正常 30%；靠泊告警 0x01（速度偏大）时降到 10%；
-0x02（速度过大）或 0x03（距岸过近）时自动刹车并联锁，需重新给油门才恢复。</p>
+<p class="sub">启动后固定正转 45%。停止时使用短接刹车，让电机尽快停转。上电默认停止。</p>
+<p class="sub">页面保持打开时每秒发送一次心跳；连续 10 秒没有心跳，电机会自动刹车。</p>
 <div class="bar">
-<input type="range" id="mthr" min="-100" max="100" value="0" step="5"
- style="width:100%" onchange="setMotor(this.value)">
-</div>
-<div class="bar">
-<button class="btn" onclick="motorGo(30)">前进 30%</button>
-<button class="btn" onclick="motorGo(-20)">倒车 20%</button>
-<button class="btn" onclick="motorAct('stop')">滑行停</button>
-<button class="btn" onclick="motorAct('estop')">急停</button>
+<button class="btn" onclick="motorControl('on')">启动电机</button>
+<button class="btn off" onclick="motorControl('off')">停止电机</button>
 </div>
 <p class="sub">⚠ 螺旋桨转起来以后别用手碰；第一次测试先把船架起来或者按住船体。
-急停 = 油门清零并刹车，比"滑行停"停得快。</p>
+关闭页面或手机锁屏后，心跳停止，10 秒内会自动刹车。</p>
 </section>
 </div>
 <script>
 async function tick(){
 try{
-const d = await (await fetch('/data',{cache:'no-store'})).json();
+const d = await (await fetch('/data' + (motorHb ? '?motorHb=1' : ''),{cache:'no-store'})).json();
 lastData = d;
 drawMap(d);
 const b = document.getElementById('banner');
@@ -302,12 +293,8 @@ document.getElementById('vinfo').textContent = '语音：音量 ' + d.vol + '/16
 + (d.voiceCount ? (' · 最近：' + d.voiceLast + '（' + d.voiceAgo + ' 秒前）') : ' · 还没播过')
 + (d.voiceSkip ? (' · 等不上的跳过 ' + d.voiceSkip + ' 次') : '');
 document.getElementById('mstate').textContent = d.motorReady ? d.motorState : '未启用';
-document.getElementById('mtgt').textContent   = d.motorReady ? ((d.motorTarget * 100).toFixed(0) + '%') : '--';
 document.getElementById('mout').textContent   = d.motorReady ? ((d.motorOut * 100).toFixed(0) + '%') : '--';
-{
-const ms = document.getElementById('mthr');
-if(ms && document.activeElement !== ms) ms.value = Math.round(d.motorTarget * 100);
-}
+motorHb = !!(d.motorReady && d.motorOn);
 document.getElementById('lat').textContent   = d.valid ? d.lat.toFixed(6)+'° N' : '--';
 document.getElementById('lon').textContent   = d.valid ? d.lon.toFixed(6)+'° E' : '--';
 document.getElementById('alt').textContent   = d.valid ? d.alt.toFixed(1)+' m' : '--';
@@ -453,6 +440,7 @@ try { await fetch('/ack', {cache:'no-store'}); } catch(e) {}
 tick();
 }
 let pbData = null, pbTimer = null, pbIdx = 0;
+let motorHb = false;       // 电机运行中时，让 /data 轮询顺带发送网页心跳
 let pollTimer = null;      // 每秒拉 /data 的定时器（切到后台要停掉，见页面末尾）
 async function loadPlayback(){
 try{
@@ -529,16 +517,7 @@ tick();
 async function voiceTest(){
 try{ await fetch('/vol?test=1', {cache:'no-store'}); }catch(e){}
 }
-async function setMotor(v){
-try{ await fetch('/motor?t=' + (v / 100), {cache:'no-store'}); }catch(e){}
-tick();
-}
-async function motorGo(pct){
-const ms = document.getElementById('mthr');
-if(ms) ms.value = pct;
-setMotor(pct);
-}
-async function motorAct(op){
+async function motorControl(op){
 try{ await fetch('/motor?op=' + op, {cache:'no-store'}); }catch(e){}
 tick();
 }
@@ -856,10 +835,10 @@ static String buildJson() {
   j += ",\"voiceSkip\":";   j += voiceSkipCount();
   j += ",\"voicePrio\":";   j += voiceBusyPrio();
 
-  /* 电机（TB6612）：状态、目标油门、实际输出 */
+  /* 电机（TB6612）：网页启停状态与固定输出 */
   j += ",\"motorReady\":";   j += (motorReady() ? "true" : "false");
+  j += ",\"motorOn\":";      j += (motorOn() ? "true" : "false");
   j += ",\"motorState\":\""; j += escapeJson(String(motorStateText())); j += "\"";
-  snprintf(num, sizeof(num), "%.2f", motorTarget()); j += ",\"motorTarget\":"; j += num;
   snprintf(num, sizeof(num), "%.2f", motorOutput()); j += ",\"motorOut\":"; j += num;
 
   j += ",\"magOk\":";       j += (magPresent() ? "true" : "false");
@@ -907,6 +886,7 @@ static void handleRoot() {
 
 static void handleData() {
   /* 实时数据绝不能缓存：网页每秒拉一次，拿到旧数据就成假的了 */
+  if (server.hasArg("motorHb")) motorHeartbeat();
   server.sendHeader("Cache-Control", "no-store");
   server.send(200, "application/json; charset=utf-8", buildJson());
 }
@@ -1091,15 +1071,12 @@ void netBegin() {
     if (server.hasArg("test")) voiceSpeakTest();
     server.send(200, "application/json; charset=utf-8", "{\"ok\":true}");
   });
-  /* 电机：/motor?t=0.6 设油门（-1~1）；/motor?op=stop|brake|estop */
+  /* 电机：网页启停；页面轮询 /data?motorHb=1 时同时刷新心跳 */
   server.on("/motor", []() {
-    if (server.hasArg("t")) motorSetThrottle(server.arg("t").toFloat());
-    if (server.hasArg("op")) {
-      String op = server.arg("op");
-      if      (op == "stop")  motorStop();
-      else if (op == "brake") motorBrake();
-      else if (op == "estop") motorEmergencyStop();
-    }
+    String op = server.arg("op");
+    if      (op == "on")  motorStart();
+    else if (op == "off") motorStop();
+    else if (op == "hb")  motorHeartbeat();
     server.send(200, "application/json; charset=utf-8", "{\"ok\":true}");
   });
   /* 本船位置来源：/pos?lat=..&lon=.. 设手动坐标；/pos?mode=auto 切回北斗 */

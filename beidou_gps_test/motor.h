@@ -1,34 +1,29 @@
 /* =====================================================================
-   motor.h   TB6612 电机驱动（单路，A 通道，STBY 常开）
+   motor.h   TB6612 电机驱动（单路 A 通道，网页控制启停）
    ---------------------------------------------------------------------
-   接线见 config.h 的 MOTOR_* 段。单片机只管三根线：
-     AIN1 / AIN2 决定方向，PWMA 决定转速（LEDC，5kHz）。
+   启动：固定正转，PWM 输出 MOTOR_RUN_DUTY（45%）
+   停止：AIN1/AIN2 同时拉高，短接刹车，让电机尽快停转
+   保护：电机运行期间必须持续收到网页心跳；
+         超过 MOTOR_HEARTBEAT_TIMEOUT_MS（10 秒）没有心跳就自动刹车。
 
-   本模块做了三件保护，都是照船模的实际需要来的：
-     1) 软启动 / 软停：油门每秒最多变化 MOTOR_RAM  —— 突然全速会打滑甚至翻船
-     2) 换向保护：要倒车时先把转速降到 0、停稳 300ms 再给反向油门
-     3) 死区：油门小于 6% 直接当停车，不然电机会一直嗡嗡响
-
-   上电默认停止，只有明确下命令才动。                                   */
+   接线见 config.h 的 MOTOR_* 段。上电默认停止。
+   ===================================================================== */
 
 #ifndef CB_MOTOR_H
 #define CB_MOTOR_H
 
 #include "config.h"
 
-void  motorBegin();                 // 初始化引脚与 PWM（上电即停止）
-void  motorUpdate();                // 周期调用：斜坡、换向保护、输出到 H 桥
+void  motorBegin();                 // 初始化引脚与 PWM（上电即刹车）
+void  motorUpdate();                // 检查网页心跳超时
 
-void  motorSetThrottle(float t);    // 目标油门：-1.0（全速倒车）~ +1.0（全速前进）
-void  motorStop();                  // 滑行停（两路都低，电机自由转）
-void  motorBrake();                 // 刹车（两路都高，电机被短接，停得快）
-void  motorEmergencyStop();         // 急停：目标清零 + 立即刹车
+void  motorStart();                 // 启动电机，固定 45% 正转
+void  motorStop();                  // 停止电机，立即短接刹车
+void  motorHeartbeat();             // 收到网页心跳时刷新存活时间
 
 bool  motorReady();                 // 驱动是否可用
-float motorTarget();                // 目标油门
-float motorOutput();                // 实际输出油门（斜坡之后）
-const char* motorStateText();       // “滑行 / 前进 50% / 倒车 30% / 刹车”
-String motorCmd(const String& arg); // 串口命令 motor 的处理
-bool  motorLocked();                // 是否处于靠泊严重告警联锁
+bool  motorOn();                    // 电机当前是否处于运行状态
+float motorOutput();                // 当前输出：运行 0.45，停止 0
+const char* motorStateText();       // “运行 45%” / “已刹车” / “未启用”
 
 #endif

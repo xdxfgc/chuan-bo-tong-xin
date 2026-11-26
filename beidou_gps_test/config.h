@@ -319,6 +319,7 @@ static const uint32_t DBG_BAUD = 115200;
 #define BUZZER_ACTIVE_LOW 0    // 1 = MH-FMD（低电平触发）  0 = MH-FMG（高电平触发）
 
 /* ---------------- TB6612 电机驱动（单路，A 通道） ----------------
+   网页只控制启动 / 停止，不再提供油门、正反转或靠泊联锁。
    STBY 常开（直接接 3.3V），所以单片机只管 3 根线：
 
      TB6612          ESP32
@@ -338,45 +339,18 @@ static const uint32_t DBG_BAUD = 115200;
      3) GPIO2 和 GPIO12 是启动配置脚，上电瞬间要是低电平 ——
         这两根线上**不要外接上拉电阻**（TB6612 的输入是高阻，本身没问题）。
 
-   引脚不够时的两个腾法（写在 README 里）：
-     · 语音 BY 从 GPIO5 挪到 GPIO34/35/36/39（只读脚）
-     · 右舷激光不用时 TOF_SIDE_ENABLE 改 0，释放 GPIO32            */
+   网页启动后固定正转 45%。停止时 AIN1/AIN2 同时拉高，短接刹车。
+   网页页面可见时每秒通过 /data?motorHb=1 发送心跳；
+   运行中连续 10 秒没有心跳，电机自动刹车。                        */
 #define MOTOR_ENABLE 1
 static const int MOTOR_AIN1_PIN = 2;
 static const int MOTOR_AIN2_PIN = 15;
 static const int MOTOR_PWM_PIN  = 12;
 
-static const uint32_t MOTOR_PWM_HZ    = 5000;    // 5kHz：电机平顺、耳朵也听不见
-static const uint8_t  MOTOR_PWM_BITS  = 8;       // 占空比 0~255
-static const float    MOTOR_DEADBAND  = 0.06f;   // 油门小于这个就当停车（免得起转嗡嗡响）
-static const float    MOTOR_RAMP_PS   = 0.80f;   // 每秒最多变化多少油门（软启动/软停）
-static const uint32_t MOTOR_REV_GAP_MS = 300;    // 换向前先停稳这么久，保护 H 桥和电机
-
-/* 电机油门上限与靠泊联锁
-   ——船模不需要跑快，所以平时也限速，避免"一不小心给满油门船就窜出去"：
-     正常情况            → 上限 MOTOR_CAP_NORMAL（默认 30%）
-     0x01 提醒级（速度偏大）→ 上限压到 MOTOR_BERTH_WARN_CAP（默认 10%）
-     0x02 / 0x03 严重级   → 立即刹车并锁定，重新给油门才恢复
-   设成 0 可以整体关掉"告警联锁"（提醒级限速与严重级刹车都失效），
-   但正常上限仍然生效，改上限请调 MOTOR_CAP_NORMAL。 */
-#define MOTOR_BERTH_LOCK_ENABLE 1
-static const float MOTOR_CAP_NORMAL     = 0.30f;   // 正常情况下的油门上限
-static const float MOTOR_BERTH_WARN_CAP = 0.10f;   // 靠泊提醒级（0x01）时的上限
-
-/* 按"距岸距离"分档限速：越靠近岸，允许的油门越小。
-   这是"自动收油"的主体——告警联锁只是兜底，正常靠泊应该靠这个慢下来，
-   一路都不该碰到 0.15 / 0.30 那两条告警线。
-   分档点对着 berth 模块已经在用的 3.5m 进入 / 1.0m 靠妥 / 0.5m 过近。 */
-#define MOTOR_BERTH_CAP_ENABLE 1
-static const float MOTOR_CAP_D1 = 3.0f;    // 距离档位（米）
-static const float MOTOR_CAP_C1 = 0.30f;   // 3 米以上：正常 30%
-static const float MOTOR_CAP_D2 = 2.0f;
-static const float MOTOR_CAP_C2 = 0.20f;   // 2~3 米：20%
-static const float MOTOR_CAP_D3 = 1.0f;
-static const float MOTOR_CAP_C3 = 0.12f;   // 1~2 米：12%
-static const float MOTOR_CAP_D4 = 0.5f;
-static const float MOTOR_CAP_C4 = 0.08f;   // 0.5~1 米：8%，慢慢贴
-static const float MOTOR_CAP_C5 = 0.00f;   // 0.5 米以内：直接收油停住
+static const uint32_t MOTOR_PWM_HZ = 5000;
+static const uint8_t  MOTOR_PWM_BITS = 8;
+static const float    MOTOR_RUN_DUTY = 0.45f;               // 启动后的固定输出
+static const uint32_t MOTOR_HEARTBEAT_TIMEOUT_MS = 10000;   // 10 秒无心跳自动刹车
 
 /* ---------------- 走锚监测（锚泊位移监测） ----------------
    靠好或抛锚稳定后，用网页上的“设基准”按钮把当前位置记为原点，之后持续监测位移。
