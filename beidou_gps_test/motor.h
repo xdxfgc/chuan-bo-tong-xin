@@ -1,7 +1,7 @@
 /* =====================================================================
    motor.h   TB6612 电机驱动（单路 A 通道，网页控制启停）
    ---------------------------------------------------------------------
-   启动：固定正转，PWM 输出 MOTOR_RUN_DUTY（45%）
+   启动：固定正转，网页可设置 0~45% 的 PWM 输出
    停止：AIN1/AIN2 同时拉高，短接刹车，让电机尽快停转
    保护：电机运行期间必须持续收到网页心跳；
          超过 MOTOR_HEARTBEAT_TIMEOUT_MS（10 秒）没有心跳就自动刹车。
@@ -17,13 +17,15 @@
 void  motorBegin();                 // 初始化引脚与 PWM（上电即刹车）
 void  motorUpdate();                // 检查网页心跳超时
 
-void  motorStart();                 // 启动电机，固定 45% 正转
+void  motorStart();                 // 按当前设定速度启动电机
 void  motorStop();                  // 停止电机，立即短接刹车
+void  motorSetSpeed(float duty);    // 设置速度，自动限制到 0~45%
 void  motorHeartbeat();             // 收到网页心跳时刷新存活时间
 
 bool  motorReady();                 // 驱动是否可用
 bool  motorOn();                    // 电机当前是否处于运行状态
-float motorOutput();                // 当前输出：运行 0.45，停止 0
-const char* motorStateText();       // “运行 45%” / “已刹车” / “未启用”
+float motorSpeed();                 // 网页设定的速度
+float motorOutput();                // 实际输出；停止时为 0
+const char* motorStateText();       // “运行 30%” / “已刹车” / “未启用”
 
 #endif

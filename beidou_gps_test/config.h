@@ -339,7 +339,8 @@ static const uint32_t DBG_BAUD = 115200;
      3) GPIO2 和 GPIO12 是启动配置脚，上电瞬间要是低电平 ——
         这两根线上**不要外接上拉电阻**（TB6612 的输入是高阻，本身没问题）。
 
-   网页启动后固定正转 45%。停止时 AIN1/AIN2 同时拉高，短接刹车。
+   网页可把速度设为 0~45%，服务端强制限制为最多 45%。
+   停止时 AIN1/AIN2 同时拉高，短接刹车。
    网页页面可见时每秒通过 /data?motorHb=1 发送心跳；
    运行中连续 10 秒没有心跳，电机自动刹车。                        */
 #define MOTOR_ENABLE 1
@@ -349,7 +350,7 @@ static const int MOTOR_PWM_PIN  = 12;
 
 static const uint32_t MOTOR_PWM_HZ = 5000;
 static const uint8_t  MOTOR_PWM_BITS = 8;
-static const float    MOTOR_RUN_DUTY = 0.45f;               // 启动后的固定输出
+static const float    MOTOR_MAX_DUTY = 0.45f;               // 网页可设置的最大输出
 static const uint32_t MOTOR_HEARTBEAT_TIMEOUT_MS = 10000;   // 10 秒无心跳自动刹车
 
 /* ---------------- 走锚监测（锚泊位移监测） ----------------

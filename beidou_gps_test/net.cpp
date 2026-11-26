@@ -249,10 +249,16 @@ style="width:100%;margin:6px 0 12px" oninput="showRec(this.value)">
 <h2>⑩ 电机（TB6612）</h2>
 <div class="grid">
 <div class="card"><div class="k">驱动状态</div><div class="v small" id="mstate">--</div></div>
-<div class="card"><div class="k">固定输出</div><div class="v" id="mout">--</div></div>
+<div class="card"><div class="k">实际输出</div><div class="v" id="mout">--</div></div>
 </div>
-<p class="sub">启动后固定正转 45%。停止时使用短接刹车，让电机尽快停转。上电默认停止。</p>
+<p class="sub">拖动滑块设置速度，范围 0~45%；启动按钮按当前速度运行。
+速度设为 0% 或点击停止都会使用短接刹车。上电默认停止。</p>
 <p class="sub">页面保持打开时每秒发送一次心跳；连续 10 秒没有心跳，电机会自动刹车。</p>
+<div class="bar">
+<label class="sub" for="mspeed">设定速度：<span id="mspeedv">45%</span></label>
+<input type="range" id="mspeed" min="0" max="45" value="45" step="5"
+ style="width:100%" oninput="motorSpeedInput(this.value)">
+</div>
 <div class="bar">
 <button class="btn" onclick="motorControl('on')">启动电机</button>
 <button class="btn off" onclick="motorControl('off')">停止电机</button>
@@ -294,6 +300,16 @@ document.getElementById('vinfo').textContent = '语音：音量 ' + d.vol + '/16
 + (d.voiceSkip ? (' · 等不上的跳过 ' + d.voiceSkip + ' 次') : '');
 document.getElementById('mstate').textContent = d.motorReady ? d.motorState : '未启用';
 document.getElementById('mout').textContent   = d.motorReady ? ((d.motorOut * 100).toFixed(0) + '%') : '--';
+{
+const ms = document.getElementById('mspeed');
+const mv = document.getElementById('mspeedv');
+if(ms){
+const active = document.activeElement === ms;
+const shown = active ? ms.value : Math.round(d.motorSpeed * 100);
+if(!active) ms.value = shown;
+if(mv) mv.textContent = shown + '%';
+}
+}
 motorHb = !!(d.motorReady && d.motorOn);
 document.getElementById('lat').textContent   = d.valid ? d.lat.toFixed(6)+'° N' : '--';
 document.getElementById('lon').textContent   = d.valid ? d.lon.toFixed(6)+'° E' : '--';
@@ -441,6 +457,7 @@ tick();
 }
 let pbData = null, pbTimer = null, pbIdx = 0;
 let motorHb = false;       // 电机运行中时，让 /data 轮询顺带发送网页心跳
+let motorSpeedTimer = null;
 let pollTimer = null;      // 每秒拉 /data 的定时器（切到后台要停掉，见页面末尾）
 async function loadPlayback(){
 try{
@@ -518,7 +535,26 @@ async function voiceTest(){
 try{ await fetch('/vol?test=1', {cache:'no-store'}); }catch(e){}
 }
 async function motorControl(op){
-try{ await fetch('/motor?op=' + op, {cache:'no-store'}); }catch(e){}
+let url = '/motor?op=' + op;
+if(op === 'on'){
+const ms = document.getElementById('mspeed');
+if(ms) url += '&v=' + (ms.value / 100);
+}
+try{ await fetch(url, {cache:'no-store'}); }catch(e){}
+tick();
+}
+function motorSpeedLabel(v){
+const e = document.getElementById('mspeedv');
+if(e) e.textContent = v + '%';
+}
+function motorSpeedInput(v){
+motorSpeedLabel(v);
+if(motorSpeedTimer) clearTimeout(motorSpeedTimer);
+motorSpeedTimer = setTimeout(function(){ changeMotorSpeed(v); }, 150);
+}
+async function changeMotorSpeed(v){
+motorSpeedLabel(v);
+try{ await fetch('/motor?op=speed&v=' + (v / 100), {cache:'no-store'}); }catch(e){}
 tick();
 }
 function showTab(t){
@@ -835,10 +871,11 @@ static String buildJson() {
   j += ",\"voiceSkip\":";   j += voiceSkipCount();
   j += ",\"voicePrio\":";   j += voiceBusyPrio();
 
-  /* 电机（TB6612）：网页启停状态与固定输出 */
+  /* 电机（TB6612）：网页启停、设定速度与实际输出 */
   j += ",\"motorReady\":";   j += (motorReady() ? "true" : "false");
   j += ",\"motorOn\":";      j += (motorOn() ? "true" : "false");
   j += ",\"motorState\":\""; j += escapeJson(String(motorStateText())); j += "\"";
+  snprintf(num, sizeof(num), "%.2f", motorSpeed()); j += ",\"motorSpeed\":"; j += num;
   snprintf(num, sizeof(num), "%.2f", motorOutput()); j += ",\"motorOut\":"; j += num;
 
   j += ",\"magOk\":";       j += (magPresent() ? "true" : "false");
@@ -1074,8 +1111,15 @@ void netBegin() {
   /* 电机：网页启停；页面轮询 /data?motorHb=1 时同时刷新心跳 */
   server.on("/motor", []() {
     String op = server.arg("op");
-    if      (op == "on")  motorStart();
+    if      (op == "on") {
+      if (server.hasArg("v")) motorSetSpeed(server.arg("v").toFloat());
+      motorStart();
+    }
     else if (op == "off") motorStop();
+    else if (op == "speed") {
+      if (server.hasArg("v")) motorSetSpeed(server.arg("v").toFloat());
+      motorHeartbeat();
+    }
     else if (op == "hb")  motorHeartbeat();
     server.send(200, "application/json; charset=utf-8", "{\"ok\":true}");
   });
