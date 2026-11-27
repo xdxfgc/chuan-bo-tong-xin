@@ -6,8 +6,8 @@
 
    本节点用五个模块：
      北斗定位 ATGM336H-5N（UART1） + LoRa SX1278（SPI，433MHz）
-     + SYN6288 语音播报（UART2） + SSD1306 OLED 显示屏（I2C）
-     + VL53L1X 激光测距（I2C，和 OLED 共用一条总线）
+     + SYN6288 语音播报（UART2） + SSD1306 OLED 显示屏（4 线 SPI）
+     + VL53L1X 激光测距（I2C）
    没有姿态、磁力计、蜂鸣器。
    ===================================================================== */
 
@@ -58,25 +58,26 @@ static const uint8_t  SYN_VOLUME = 8;
 /* ---------------- 激光测距模块 VL53L1X（I2C） ----------------
    和船端接法一致：VIN -> 3.3V（切勿接 5V）  GND -> GND
                    SDA -> GPIO21   SCL -> GPIO22
-   和 OLED 共用同一条 I2C 总线：VL53L1X = 0x29，SSD1306 = 0x3C，
-   地址不同，挂在一起互不冲突（船端那条总线上还多一个 MPU6050）。
+   OLED 已改为独立的 4 线 SPI，本节点 I2C 总线上只保留 VL53L1X。
    量程 0.04~4 米，用在岸侧做独立测距。                             */
 static const int TOF_SDA_PIN = 21;
 static const int TOF_SCL_PIN = 22;
 #define TOF_LONG_RANGE 1        // 1 = 远距模式（最远约 4 米），0 = 短距
 #define TOF_READ_MS    50       // 读取间隔（毫秒）
 
-/* ---------------- OLED 显示屏（SSD1306 128x64，I2C） ----------------
-   4 脚 I2C 版，和船端接法完全一致：
-     GND -> GND         VCC -> 3.3V（切勿接 5V）
-     SDA -> GPIO21      SCL -> GPIO22
-   地址 0x3C（少数模块是 0x3D，程序开机自动扫描并兼容这两个地址）。
-   本节点这条 I2C 上还挂着激光 VL53L1X(0x29)，地址不同不冲突
-   （船端那条总线上则多挂 MPU6050(0x68) 和 VL53L1X(0x29)）。
-   GPIO21/22 没被北斗(17/18)、LoRa(13/14/19/23/27)、语音(16/4)占用。 */
-static const int      OLED_SDA_PIN    = 21;
-static const int      OLED_SCL_PIN    = 22;
-static const uint8_t  OLED_ADDR       = 0x3C;   // 扫描不到就试试 0x3D
+/* ---------------- OLED 显示屏（SSD1306 128x64，4 线 SPI） ----------------
+   U8g2 使用软件 SPI，因此 SCK/MOSI 可以选任意普通 GPIO：
+     GND  -> GND                 VCC   -> 3.3V（切勿接 5V）
+     SCL  -> GPIO25（SPI SCK）   SDA/MOSI -> GPIO33
+     RES  -> GPIO26              DC    -> GPIO32
+     CS   -> 不接（模块若单独引出 CS，请接 GND）
+
+   OLED 的数据线使用独立 GPIO33，不再与 LoRa 的 GPIO23 MOSI 共用。
+   GPIO18/16/4 分别已被北斗 TX、语音 TX/RX 占用，不能拿来接这块屏。 */
+static const int      OLED_SCK_PIN    = 25;
+static const int      OLED_MOSI_PIN   = 33;
+static const int      OLED_RESET_PIN  = 26;
+static const int      OLED_DC_PIN     = 32;
 static const uint32_t OLED_REFRESH_MS = 250;    // 两次刷屏的最短间隔
 
 /* ---------------- 播报节奏（和船端取值一致） ---------------- */

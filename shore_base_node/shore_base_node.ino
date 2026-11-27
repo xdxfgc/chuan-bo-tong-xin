@@ -3,7 +3,7 @@
    通导一体化水上安全终端 · 岸基节点
    ---------------------------------------------------------------------
    硬件：ESP32 + 北斗 ATGM336H-5N + LoRa SX1278（433MHz）+ SYN6288 语音
-          + SSD1306 OLED + VL53L1X 激光测距（岸侧独立测距，挂 I2C 总线）
+          + SSD1306 OLED（4 线 SPI） + VL53L1X 激光测距（岸侧 I2C）
    接线与射频参数和船端 beidou_gps_test 完全一致，两块板子可直接对测。
 
    代码结构（和船端一致的模块化写法）：
@@ -105,8 +105,8 @@ void setup() {
   voiceBegin();   // 语音串口（UART2，GPIO16/4）
   trackBegin();   // 信标与船端跟踪状态
   logbookBegin(); // 数据记录（黑匣子）
-  tofBegin();     // 激光测距（I2C 与 OLED 共用 GPIO21/22）
-  oledBegin();    // OLED 屏幕（放在 netBegin 前面，别让屏陪着一起等 WiFi）
+  tofBegin();     // 激光测距（I2C，GPIO21/22）
+  oledBegin();    // OLED 屏幕（4 线 SPI，放在 netBegin 前面）
   netBegin();     // WiFi + 网页服务
 
   voiceSpeakStartup();
