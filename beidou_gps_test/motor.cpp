@@ -8,16 +8,54 @@
    电机启动后使用网页设定的速度运行，服务端最大限制为 45%。
    网页通过 /data?motorHb=1 每秒发送一次心跳；运行期间连续 10 秒没有心跳，
    就立即刹车并回到停止状态。
+
+   靠泊严重告警 0x02/0x03 或距岸小于 0.5 米时自动刹车并锁存。
+   危险条件未解除前拒绝重新启动；解除后必须由人员重新点击启动。
    ===================================================================== */
 
 #include "motor.h"
+#include "berth.h"
 
 #if MOTOR_ENABLE
 
 static bool          s_ready = false;
 static bool          s_on    = false;
+static bool          s_autoHold = false;
 static unsigned long s_lastHeartbeatMs = 0;
 static float         s_speed = MOTOR_MAX_DUTY;
+
+static void applyStart();
+static void applyBrake();
+
+static bool berthAutoStopCondition() {
+#if MOTOR_BERTH_AUTO_STOP_ENABLE
+  uint8_t code = berthAlarmCode();
+  if (code == 0x02 || code == 0x03) return true;
+
+  /* 0x03 解除后速度可能已经降为 0，但距离仍然贴着岸。
+     此时继续锁存，必须等船离开 0.55 米后才允许重新启动。 */
+  if (berthActive() && berthValid()) {
+    float d = berthDistanceM();
+    if (d > 0.0f && d < BERTH_NEAR_M_OFF) return true;
+  }
+#endif
+  return false;
+}
+
+static void checkBerthAutoStop() {
+  bool danger = berthAutoStopCondition();
+  if (danger && !s_autoHold) {
+    s_autoHold = true;
+    s_on = false;
+    s_lastHeartbeatMs = 0;
+    applyBrake();
+    Serial.printf("[电机] 靠泊危险条件触发（告警0x%02X，距离%.2f米），已自动刹车并锁存\n",
+                  berthAlarmCode(), berthDistanceM());
+  } else if (!danger && s_autoHold) {
+    s_autoHold = false;
+    Serial.println("[电机] 靠泊危险条件已解除，请重新点击启动");
+  }
+}
 
 static int runDuty() {
   int duty = (int)(s_speed * 255.0f + 0.5f);
@@ -47,6 +85,7 @@ void motorBegin() {
   ledcAttach(MOTOR_PWM_PIN, MOTOR_PWM_HZ, MOTOR_PWM_BITS);
 
   s_on = false;
+  s_autoHold = false;
   s_lastHeartbeatMs = 0;
   applyBrake();
   s_ready = true;
@@ -61,7 +100,10 @@ void motorBegin() {
 }
 
 void motorUpdate() {
-  if (!s_ready || !s_on) return;
+  if (!s_ready) return;
+
+  checkBerthAutoStop();
+  if (!s_on) return;
 
   if (millis() - s_lastHeartbeatMs > MOTOR_HEARTBEAT_TIMEOUT_MS) {
     s_on = false;
@@ -73,6 +115,16 @@ void motorUpdate() {
 
 void motorStart() {
   if (!s_ready) return;
+  if (berthAutoStopCondition()) {
+    s_autoHold = true;
+    s_on = false;
+    s_lastHeartbeatMs = 0;
+    applyBrake();
+    Serial.printf("[电机] 靠泊危险条件仍存在（告警0x%02X，距离%.2f米），拒绝启动\n",
+                  berthAlarmCode(), berthDistanceM());
+    return;
+  }
+  s_autoHold = false;
   if (s_speed <= 0.001f) {
     motorStop();
     Serial.println("[电机] 当前速度为 0%，保持刹车");
@@ -93,6 +145,7 @@ void motorStart() {
 void motorStop() {
   bool wasOn = s_on;
   s_on = false;
+  s_autoHold = false;
   s_lastHeartbeatMs = 0;
   applyBrake();
 
@@ -122,11 +175,13 @@ void motorHeartbeat() {
 
 bool  motorReady() { return s_ready; }
 bool  motorOn()    { return s_on; }
+bool  motorAutoStopped() { return s_autoHold; }
 float motorSpeed() { return s_speed; }
 float motorOutput() { return s_on ? s_speed : 0.0f; }
 
 const char* motorStateText() {
   if (!s_ready) return "未启用";
+  if (s_autoHold) return "靠泊危险·自动刹车";
   if (!s_on) return "已刹车";
   static char state[24];
   snprintf(state, sizeof(state), "运行 %.0f%%", s_speed * 100.0f);
@@ -143,6 +198,7 @@ void  motorSetSpeed(float) {}
 void  motorHeartbeat() {}
 bool  motorReady() { return false; }
 bool  motorOn()    { return false; }
+bool  motorAutoStopped() { return false; }
 float motorSpeed() { return 0.0f; }
 float motorOutput() { return 0.0f; }
 const char* motorStateText() { return "未启用"; }

@@ -113,7 +113,6 @@ void loop() {
   cmdPoll();           // 串口命令：音量 / 标定 / 出发点 / 磁偏角
   cmdPollEvents();     // 标定进度与结束提示
   buttonUpdate();      // 板载按键（短按设出发点、长按标定）
-  motorUpdate();       // 电机：检查网页心跳，超时自动刹车
 
   gpsUpdate();         // 读定位并解析
   tofUpdate();         // 读激光测距
@@ -121,6 +120,7 @@ void loop() {
   imuUpdate();         // 读姿态（50Hz）
   magUpdate();         // 读磁力计、算航向（内部按速率自己节流）
   berthUpdate();       // 靠泊判断（距离滤波、速度拟合、分级告警、播报）
+  motorUpdate();       // 电机：心跳超时、靠泊危险自动刹车
   loraPollAll();       // 收一包 LoRa，按帧类型分发给信标 / 岸基
   beaconUpdate();      // 信标：算方位、按需播报、判断链路超时
   shoreUpdate();       // 岸基：刷新距离方位、判断链路超时

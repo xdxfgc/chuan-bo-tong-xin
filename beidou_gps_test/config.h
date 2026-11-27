@@ -319,7 +319,8 @@ static const uint32_t DBG_BAUD = 115200;
 #define BUZZER_ACTIVE_LOW 0    // 1 = MH-FMD（低电平触发）  0 = MH-FMG（高电平触发）
 
 /* ---------------- TB6612 电机驱动（单路，A 通道） ----------------
-   网页只控制启动 / 停止，不再提供油门、正反转或靠泊联锁。
+   网页控制启动 / 停止和 0~45% 调速；
+   靠泊严重告警或距岸过近时，系统自动刹车并锁存。
    STBY 常开（直接接 3.3V），所以单片机只管 3 根线：
 
      TB6612          ESP32
@@ -352,6 +353,7 @@ static const uint32_t MOTOR_PWM_HZ = 5000;
 static const uint8_t  MOTOR_PWM_BITS = 8;
 static const float    MOTOR_MAX_DUTY = 0.45f;               // 网页可设置的最大输出
 static const uint32_t MOTOR_HEARTBEAT_TIMEOUT_MS = 10000;   // 10 秒无心跳自动刹车
+#define MOTOR_BERTH_AUTO_STOP_ENABLE 1                       // 靠泊自动刹车保护
 
 /* ---------------- 走锚监测（锚泊位移监测） ----------------
    靠好或抛锚稳定后，用网页上的“设基准”按钮把当前位置记为原点，之后持续监测位移。
